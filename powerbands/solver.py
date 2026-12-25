@@ -8,6 +8,8 @@ import numpy as np
 from powerbands.compressor import CompressorMap
 from powerbands.drivetrain import DrivetrainSpec, VehicleSpec
 from powerbands.engine import (
+    GAMMA_AIR,
+    R_AIR,
     AmbientSpec,
     EngineSpec,
     compressor_outlet_state,
@@ -126,80 +128,105 @@ def derive_boost_target(
               (maximizing P_brake * eta_c^2) to stay closer to the efficiency ridge
               during spool-up and avoid hugging the low-efficiency surge edge.
     """
-    pr_candidates = np.linspace(1.05, min(max_pr_knock, float(comp.pr_grid[-1])), 120)
-    results: list[OperatingPoint] = []
+    pr_candidates = np.linspace(1.05, min(max_pr_knock, float(comp.pr_grid[-1])), 100)
 
-    for rpm in rpm_grid:
+    # Vectorized fixed-point solve across all (rpm, pr) pairs at once
+    rpm_col = np.asarray(rpm_grid, dtype=float)[:, None]  # (N_rpm, 1)
+    pr_row = pr_candidates[None, :]  # (1, N_pr)
+    exp = (GAMMA_AIR - 1.0) / GAMMA_AIR
+    p_man_mat = pr_row * ambient.p1c_kpa - engine.charge.dp_cold_kpa  # (1, N_pr)
+    eta_v_mat = engine.ve_model.ve(rpm_col, p_man_mat)  # (N_rpm, N_pr)
+
+    eta_c = np.full((len(rpm_grid), len(pr_candidates)), 0.72, dtype=float)
+    for _ in range(8):
+        t2 = ambient.t1 * (1.0 + (pr_row**exp - 1.0) / np.maximum(eta_c, 0.2))
+        t_man = t2 - engine.charge.ic_effectiveness * (t2 - ambient.t_amb)
+        rho_man = (p_man_mat * 1000.0) / (R_AIR * t_man)
+        m_air = eta_v_mat * rho_man * engine.displacement_m3 * (rpm_col / 120.0)
+        m_c = comp.to_corrected_flow(m_air, ambient.t1, ambient.p1c_kpa)
+        eta_new = comp.efficiency(m_c, pr_row)
+        valid_step = ~np.isnan(eta_new)
+        eta_c = np.where(valid_step, 0.5 * eta_c + 0.5 * eta_new, eta_c)
+
+    # Final evaluation with converged eta_c
+    t2 = ambient.t1 * (1.0 + (pr_row**exp - 1.0) / np.maximum(eta_c, 0.2))
+    t_man = t2 - engine.charge.ic_effectiveness * (t2 - ambient.t_amb)
+    rho_man = (p_man_mat * 1000.0) / (R_AIR * t_man)
+    m_air = eta_v_mat * rho_man * engine.displacement_m3 * (rpm_col / 120.0)
+    m_c = comp.to_corrected_flow(m_air, ambient.t1, ambient.p1c_kpa)
+    eta_final = comp.efficiency(m_c, pr_row)
+    nc_mat = comp.corrected_speed_rpm(m_c, pr_row)
+    sm_mat = comp.surge_margin_flow(m_c, pr_row)
+
+    results: list[OperatingPoint] = []
+    for i, rpm in enumerate(rpm_grid):
         spool_cap = (
             turbine_spool_ceiling_pr(float(rpm), max_pr_knock, spool_mid_rpm=spool_mid_rpm)
             if apply_spool_envelope
             else max_pr_knock
         )
-        feasible: list[OperatingPoint] = []
-        best_reason = "no_feasible_point"
+        feasible_mask = (
+            (pr_candidates <= spool_cap)
+            & (~np.isnan(eta_final[i]))
+            & (sm_mat[i] >= min_surge_margin)
+            & (nc_mat[i] <= comp.max_nc_rpm)
+        )
+        feasible_idx = np.flatnonzero(feasible_mask)
 
-        for pr in pr_candidates:
-            if pr > spool_cap:
-                best_reason = "spool_limited"
-                break
-            pt = solve_operating_point(float(rpm), float(pr), engine, comp, ambient)
-            if not pt.in_bounds:
-                if pt.m_c < float(comp.surge_flow(pr)):
-                    best_reason = "surge_limited"
-                else:
-                    best_reason = "choke_limited"
-                continue
-            if pt.surge_margin < min_surge_margin:
-                best_reason = "surge_margin"
-                continue
-            if pt.nc_rpm > comp.max_nc_rpm:
-                best_reason = "overspeed"
-                continue
-            feasible.append(pt)
-
-        if feasible:
+        if len(feasible_idx) > 0:
             if mode == "efficiency_guided":
-                chosen = max(feasible, key=lambda p: p.brake_power_w * (p.eta_c**2.0))
+                m_f_cand = m_air[i, feasible_idx] / (engine.fuel.lambda_wot * engine.fuel.afr_stoich)
+                p_b_cand = m_f_cand / (engine.fuel.bsfc_kg_per_kwh / 3.6e6)
+                scores = p_b_cand * (eta_final[i, feasible_idx] ** 2.0)
+                j = int(feasible_idx[int(np.argmax(scores))])
             elif mode == "max_boost":
-                chosen = feasible[-1]
+                j = int(feasible_idx[-1])
             else:
                 raise ValueError(f"Unknown boost-target mode: {mode!r}")
 
-            if chosen.pr >= max_pr_knock - 0.03:
+            pr_sel = float(pr_candidates[j])
+            sm_sel = float(sm_mat[i, j])
+            nc_sel = float(nc_mat[i, j])
+
+            if pr_sel >= max_pr_knock - 0.03:
                 reason = "knock_cap"
-            elif apply_spool_envelope and chosen.pr >= spool_cap - 0.03:
+            elif apply_spool_envelope and pr_sel >= spool_cap - 0.03:
                 reason = "spool_limited"
-            elif chosen.surge_margin <= min_surge_margin + 0.015:
+            elif sm_sel <= min_surge_margin + 0.015:
                 reason = "surge_margin"
-            elif chosen.nc_rpm >= comp.max_nc_rpm * 0.98:
+            elif nc_sel >= comp.max_nc_rpm * 0.98:
                 reason = "overspeed"
-            elif mode == "efficiency_guided" and chosen is not feasible[-1]:
+            elif mode == "efficiency_guided" and j != int(feasible_idx[-1]):
                 reason = "efficiency_opt"
             else:
-                reason = best_reason
+                reason = "feasible"
+
+            m_air_sel = float(m_air[i, j])
+            eta_sel = float(eta_final[i, j])
+            _, p_brake, torque = engine.fuel_and_power(m_air_sel, float(rpm))
             results.append(
                 OperatingPoint(
-                    rpm=chosen.rpm,
-                    pr=chosen.pr,
-                    m_air=chosen.m_air,
-                    m_c=chosen.m_c,
-                    eta_c=chosen.eta_c,
-                    nc_rpm=chosen.nc_rpm,
-                    surge_margin=chosen.surge_margin,
-                    t2_k=chosen.t2_k,
-                    t_man_k=chosen.t_man_k,
-                    p_man_kpa=chosen.p_man_kpa,
-                    boost_kpa=chosen.boost_kpa,
-                    comp_power_w=chosen.comp_power_w,
-                    brake_power_w=chosen.brake_power_w,
-                    brake_torque_nm=chosen.brake_torque_nm,
-                    in_bounds=chosen.in_bounds,
+                    rpm=float(rpm),
+                    pr=pr_sel,
+                    m_air=m_air_sel,
+                    m_c=float(m_c[i, j]),
+                    eta_c=eta_sel,
+                    nc_rpm=nc_sel,
+                    surge_margin=sm_sel,
+                    t2_k=float(t2[i, j]),
+                    t_man_k=float(t_man[i, j]),
+                    p_man_kpa=float(p_man_mat[0, j]),
+                    boost_kpa=float(p_man_mat[0, j] - ambient.p_amb_kpa),
+                    comp_power_w=compressor_shaft_power(m_air_sel, pr_sel, eta_sel, ambient.t1),
+                    brake_power_w=p_brake,
+                    brake_torque_nm=torque,
+                    in_bounds=True,
                     limiting_factor=reason,
                 )
             )
         else:
-            # Fallback to low PR if even 1.05 was outside map (e.g. very low RPM)
             pt = solve_operating_point(float(rpm), 1.05, engine, comp, ambient)
+            reason = "spool_limited" if spool_cap < 1.15 else "surge_limited"
             results.append(
                 OperatingPoint(
                     rpm=pt.rpm,
@@ -217,7 +244,7 @@ def derive_boost_target(
                     brake_power_w=pt.brake_power_w,
                     brake_torque_nm=pt.brake_torque_nm,
                     in_bounds=pt.in_bounds,
-                    limiting_factor=best_reason,
+                    limiting_factor=reason,
                 )
             )
 

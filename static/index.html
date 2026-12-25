@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Powerbands — Live Turbo &amp; Drivetrain Simulator</title>
+  <style>
+    :root {
+      --bg: #0f1217;
+      --panel: #171c24;
+      --border: #262e3b;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #3b82f6;
+      --red: #ef4444;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --cyan: #06b6d4;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      min-height: 100vh;
+    }
+    aside {
+      width: 320px;
+      flex-shrink: 0;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 16px;
+      overflow-y: auto;
+      max-height: 100vh;
+      position: sticky;
+      top: 0;
+    }
+    aside h1 {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    aside .sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+    .group {
+      border-top: 1px solid var(--border);
+      padding: 10px 0 6px;
+    }
+    .group-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+      margin-bottom: 8px;
+      font-weight: 600;
+    }
+    .ctrl { margin-bottom: 9px; }
+    .ctrl-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      margin-bottom: 3px;
+    }
+    .ctrl-val {
+      font-variant-numeric: tabular-nums;
+      color: var(--cyan);
+      font-weight: 600;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    select, button {
+      width: 100%;
+      padding: 6px 8px;
+      background: #0f1217;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button.reset-btn {
+      margin-top: 8px;
+      background: #1f2937;
+      font-weight: 600;
+    }
+    button.reset-btn:hover { background: #374151; }
+
+    main {
+      flex: 1;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-width: 0;
+    }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+      gap: 10px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .kpi-label { font-size: 11px; color: var(--muted); }
+    .kpi-val {
+      font-size: 18px;
+      font-weight: 700;
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    @media (max-width: 1100px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .card-title { font-size: 13px; font-weight: 600; }
+    .pill-row { display: flex; gap: 4px; }
+    .pill {
+      width: auto;
+      padding: 3px 8px;
+      font-size: 11px;
+      border-radius: 4px;
+      background: #0f1217;
+      color: var(--muted);
+    }
+    .pill.active {
+      background: var(--accent);
+      color: white;
+      border-color: var(--accent);
+    }
+    canvas {
+      width: 100%;
+      height: 310px;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <h1>Powerbands Live</h1>
+    <div class="sub">3.0L I6 + Precision 60mm (PT6062) + V160</div>
+
+    <div class="group">
+      <div class="group-title">Turbo &amp; Boost Control</div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Max PR (Knock Cap)</span><span class="ctrl-val" id="v-max_pr_knock"></span></div>
+        <input type="range" id="max_pr_knock" min="1.60" max="3.40" step="0.05" value="2.65" />
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Min Surge Margin</span><span class="ctrl-val" id="v-min_surge_margin"></span></div>
+        <input type="range" id="min_surge_margin" min="0.02" max="0.25" step="0.01" value="0.12" />
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Spool Mid-RPM</span><span class="ctrl-val" id="v-spool_mid_rpm"></span></div>
+        <input type="range" id="spool_mid_rpm" min="2200" max="4200" step="50" value="3000" />
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Boost Strategy</span></div>
+        <select id="mode">
+          <option value="max_boost">Max Boost (Surge-Bounded)</option>
+          <option value="efficiency_guided">Efficiency-Guided (P·η²)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title">Engine &amp; Charge Path</div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Displacement</span><span class="ctrl-val" id="v-displacement_l"></span></div>
+        <input type="range" id="displacement_l" min="2.0" max="4.0" step="0.1" value="3.0" />
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Redline</span><span class="ctrl-val" id="v-redline_rpm"></span></div>
+        <input type="range" id="redline_rpm" min="6000" max="8500" step="250" value="7250" />
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>IC Effectiveness</span><span class="ctrl-val" id="v-ic_effectiveness"></span></div>
+        <input type="range" id="ic_effectiveness" min="0.40" max="0.92" step="0.02" value="0.78" />
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Cold-Side Δp</span><span class="ctrl-val" id="v-dp_cold_kpa"></span></div>
+        <input type="range" id="dp_cold_kpa" min="2" max="25" step="1" value="7" />
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Ambient Temp</span><span class="ctrl-val" id="v-t_amb_c"></span></div>
+        <input type="range" id="t_amb_c" min="0" max="45" step="1" value="20" />
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title">Fuel &amp; Combustion</div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>WOT Lambda (λ)</span><span class="ctrl-val" id="v-lambda_wot"></span></div>
+        <input type="range" id="lambda_wot" min="0.74" max="0.96" step="0.01" value="0.84" />
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>BSFC</span><span class="ctrl-val" id="v-bsfc"></span></div>
+        <input type="range" id="bsfc" min="0.27" max="0.40" step="0.005" value="0.325" />
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title">V160 Drivetrain &amp; Traction</div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Final Drive (i_f)</span><span class="ctrl-val" id="v-final_drive"></span></div>
+        <input type="range" id="final_drive" min="2.80" max="4.40" step="0.05" value="3.266" />
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Tire μ</span><span class="ctrl-val" id="v-tire_mu"></span></div>
+        <input type="range" id="tire_mu" min="0.65" max="1.35" step="0.05" value="0.90" />
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Vehicle Mass</span><span class="ctrl-val" id="v-mass_kg"></span></div>
+        <input type="range" id="mass_kg" min="1150" max="1900" step="20" value="1520" />
+      </div>
+      <button class="reset-btn" id="reset-btn">Reset Defaults</button>
+    </div>
+  </aside>
+
+  <main>
+    <div class="kpis" id="kpis"></div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Compressor Map (Corrected Flow × PR)</div>
+        </div>
+        <canvas id="c-comp"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Compressor Map on VE Axes (RPM × MAP [kPa])</div>
+        </div>
+        <canvas id="c-ve-comp"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Boost Target &amp; Simulated Dyno (RPM)</div>
+        </div>
+        <canvas id="c-dyno"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">V160 Per-Gear Powerband (Road Speed [km/h])</div>
+          <div class="pill-row">
+            <button class="pill active" id="pill-power">Wheel Power [kW]</button>
+            <button class="pill" id="pill-force">Wheel Force [kN]</button>
+          </div>
+        </div>
+        <canvas id="c-gear"></canvas>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const DEFAULTS = {
+      max_pr_knock: 2.65,
+      min_surge_margin: 0.12,
+      spool_mid_rpm: 3000,
+      mode: "max_boost",
+      displacement_l: 3.0,
+      redline_rpm: 7250,
+      ic_effectiveness: 0.78,
+      dp_cold_kpa: 7,
+      t_amb_c: 20,
+      lambda_wot: 0.84,
+      bsfc: 0.325,
+      final_drive: 3.266,
+      tire_mu: 0.90,
+      mass_kg: 1520,
+    };
+
+    const FORMATTERS = {
+      max_pr_knock: v => `${v.toFixed(2)} (${((v * 98.3 - 7 - 101.3)).toFixed(0)} kPa)`,
+      min_surge_margin: v => `${(v * 100).toFixed(0)}%`,
+      spool_mid_rpm: v => `${v.toFixed(0)} rpm`,
+      displacement_l: v => `${v.toFixed(1)} L`,
+      redline_rpm: v => `${v.toFixed(0)} rpm`,
+      ic_effectiveness: v => `${(v * 100).toFixed(0)}%`,
+      dp_cold_kpa: v => `${v.toFixed(0)} kPa`,
+      t_amb_c: v => `${v.toFixed(0)} °C`,
+      lambda_wot: v => `${v.toFixed(2)}`,
+      bsfc: v => `${v.toFixed(3)} kg/kWh`,
+      final_drive: v => `${v.toFixed(3)}`,
+      tire_mu: v => `${v.toFixed(2)}`,
+      mass_kg: v => `${v.toFixed(0)} kg`,
+    };
+
+    let gearMode = "power";
+    let lastData = null;
+    let pendingTimer = null;
+    let activeController = null;
+
+    function getParams() {
+      const p = {};
+      for (const k of Object.keys(DEFAULTS)) {
+        const el = document.getElementById(k);
+        p[k] = k === "mode" ? el.value : parseFloat(el.value);
+      }
+      return p;
+    }
+
+    function updateLabels() {
+      for (const [k, fmt] of Object.entries(FORMATTERS)) {
+        const el = document.getElementById(k);
+        document.getElementById("v-" + k).textContent = fmt(parseFloat(el.value));
+      }
+    }
+
+    function setupCanvas(id) {
+      const canvas = document.getElementById(id);
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = Math.round(rect.width * dpr);
+      canvas.height = Math.round(rect.height * dpr);
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, rect.width, rect.height);
+      return { ctx, w: rect.width, h: rect.height };
+    }
+
+    function etaColor(eta) {
+      if (eta === null || eta < 0.58) return "rgba(255,255,255,0.02)";
+      const t = Math.max(0, Math.min(1, (eta - 0.58) / 0.19));
+      const r = Math.round(30 + (1 - t) * 40);
+      const g = Math.round(90 + t * 120);
+      const b = Math.round(140 + t * 95);
+      return `rgba(${r},${g},${b},0.65)`;
+    }
+
+    function drawAxes(ctx, pad, w, h, xMin, xMax, yMin, yMax, xLabel, yLabel, xTicks = 6, yTicks = 5) {
+      const pw = w - pad.l - pad.r;
+      const ph = h - pad.t - pad.b;
+      const sx = x => pad.l + ((x - xMin) / (xMax - xMin)) * pw;
+      const sy = y => pad.t + ph - ((y - yMin) / (yMax - yMin)) * ph;
+
+      ctx.strokeStyle = "#262e3b";
+      ctx.lineWidth = 1;
+      ctx.font = "11px sans-serif";
+      ctx.fillStyle = "#8b949e";
+
+      for (let i = 0; i <= xTicks; i++) {
+        const xv = xMin + (i / xTicks) * (xMax - xMin);
+        const px = sx(xv);
+        ctx.beginPath(); ctx.moveTo(px, pad.t); ctx.lineTo(px, pad.t + ph); ctx.stroke();
+        ctx.textAlign = "center";
+        ctx.fillText(xv >= 100 ? xv.toFixed(0) : xv.toFixed(2), px, pad.t + ph + 15);
+      }
+      for (let i = 0; i <= yTicks; i++) {
+        const yv = yMin + (i / yTicks) * (yMax - yMin);
+        const py = sy(yv);
+        ctx.beginPath(); ctx.moveTo(pad.l, py); ctx.lineTo(pad.l + pw, py); ctx.stroke();
+        ctx.textAlign = "right";
+        ctx.fillText(yv >= 20 ? yv.toFixed(0) : yv.toFixed(1), pad.l - 6, py + 4);
+      }
+
+      ctx.strokeStyle = "#4b5563";
+      ctx.strokeRect(pad.l, pad.t, pw, ph);
+
+      ctx.fillStyle = "#cbd5e1";
+      ctx.textAlign = "center";
+      ctx.fillText(xLabel, pad.l + pw / 2, h - 4);
+      ctx.save();
+      ctx.translate(13, pad.t + ph / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText(yLabel, 0, 0);
+      ctx.restore();
+
+      return { sx, sy, pw, ph };
+    }
+
+    function drawLine(ctx, pts, sx, sy, color, width = 2.2, dash = []) {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.setLineDash(dash);
+      ctx.beginPath();
+      let started = false;
+      for (const [x, y] of pts) {
+        if (x === null || y === null) { started = false; continue; }
+        const px = sx(x), py = sy(y);
+        if (!started) { ctx.moveTo(px, py); started = true; }
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function renderCompMap(data) {
+      const { ctx, w, h } = setupCanvas("c-comp");
+      const cm = data.compressor_map;
+      const pad = { l: 48, r: 16, t: 12, b: 34 };
+      const xMin = 0, xMax = 0.62, yMin = 1.0, yMax = 4.2;
+      const { sx, sy } = drawAxes(ctx, pad, w, h, xMin, xMax, yMin, yMax, "Corrected Flow m_c [kg/s]", "Pressure Ratio PR");
+
+      // Heatmap cells
+      const dx = (cm.mc_grid[1] - cm.mc_grid[0]) * (w - pad.l - pad.r) / (xMax - xMin);
+      const dy = (cm.pr_grid[1] - cm.pr_grid[0]) * (h - pad.t - pad.b) / (yMax - yMin);
+      for (let i = 0; i < cm.pr_grid.length; i++) {
+        for (let j = 0; j < cm.mc_grid.length; j++) {
+          const eta = cm.eta_grid[i][j];
+          if (eta === null) continue;
+          ctx.fillStyle = etaColor(eta);
+          ctx.fillRect(sx(cm.mc_grid[j]) - dx / 2, sy(cm.pr_grid[i]) - dy / 2, dx + 1, dy + 1);
+        }
+      }
+
+      drawLine(ctx, cm.pr_line.map((pr, i) => [cm.surge_mc[i], pr]), sx, sy, "#ef4444", 2.2);
+      drawLine(ctx, cm.pr_line.map((pr, i) => [cm.sm_mc[i], pr]), sx, sy, "#ef4444", 1.5, [5, 4]);
+      drawLine(ctx, cm.pr_line.map((pr, i) => [cm.choke_mc[i], pr]), sx, sy, "#9ca3af", 1.8, [2, 3]);
+
+      const valid = data.locus.filter(p => p.in_bounds);
+      drawLine(ctx, valid.map(p => [p.m_c, p.pr]), sx, sy, "#f59e0b", 3.0);
+      ctx.fillStyle = "#fbbf24";
+      for (const p of valid) {
+        ctx.beginPath(); ctx.arc(sx(p.m_c), sy(p.pr), 3.2, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    function renderVeCompMap(data) {
+      const { ctx, w, h } = setupCanvas("c-ve-comp");
+      const vm = data.ve_axes_map;
+      const pad = { l: 50, r: 16, t: 12, b: 34 };
+      const xMin = vm.rpm_vals[0], xMax = vm.rpm_vals[vm.rpm_vals.length - 1];
+      const yMin = vm.map_vals[0], yMax = vm.map_vals[vm.map_vals.length - 1];
+      const { sx, sy } = drawAxes(ctx, pad, w, h, xMin, xMax, yMin, yMax, "Engine Speed [rpm]", "Manifold Pressure MAP [kPa]");
+
+      const dx = (vm.rpm_vals[1] - vm.rpm_vals[0]) * (w - pad.l - pad.r) / (xMax - xMin);
+      const dy = (vm.map_vals[1] - vm.map_vals[0]) * (h - pad.t - pad.b) / (yMax - yMin);
+      for (let i = 0; i < vm.map_vals.length; i++) {
+        for (let j = 0; j < vm.rpm_vals.length; j++) {
+          const eta = vm.eta_grid[i][j];
+          if (eta === null) continue;
+          ctx.fillStyle = etaColor(eta);
+          ctx.fillRect(sx(vm.rpm_vals[j]) - dx / 2, sy(vm.map_vals[i]) - dy / 2, dx + 1, dy + 1);
+        }
+      }
+
+      drawLine(ctx, vm.rpm_vals.map((r, i) => [r, vm.surge_map_kpa[i]]), sx, sy, "#ef4444", 2.0);
+      drawLine(ctx, vm.rpm_vals.map((r, i) => [r, vm.sm_map_kpa[i]]), sx, sy, "#ef4444", 1.4, [5, 4]);
+
+      const valid = data.locus.filter(p => p.in_bounds);
+      drawLine(ctx, valid.map(p => [p.rpm, p.p_man_kpa]), sx, sy, "#f59e0b", 3.0);
+      ctx.fillStyle = "#fbbf24";
+      for (const p of valid) {
+        ctx.beginPath(); ctx.arc(sx(p.rpm), sy(p.p_man_kpa), 3.2, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    function renderDyno(data) {
+      const { ctx, w, h } = setupCanvas("c-dyno");
+      const pad = { l: 50, r: 48, t: 16, b: 34 };
+      const loc = data.locus;
+      const xMin = loc[0].rpm, xMax = loc[loc.length - 1].rpm;
+      const maxP = Math.max(400, ...loc.map(p => p.brake_kw)) * 1.08;
+      const { sx, sy, pw, ph } = drawAxes(ctx, pad, w, h, xMin, xMax, 0, maxP, "Engine Speed [rpm]", "Power [kW] / Boost [kPa]");
+
+      const maxT = Math.max(600, ...loc.map(p => p.torque_nm)) * 1.1;
+      const syT = t => pad.t + ph - (t / maxT) * ph;
+
+      // Right axis ticks for torque
+      ctx.fillStyle = "#22c55e";
+      ctx.textAlign = "left";
+      ctx.font = "11px sans-serif";
+      for (let i = 0; i <= 5; i++) {
+        const tv = (i / 5) * maxT;
+        ctx.fillText(tv.toFixed(0) + " Nm", pad.l + pw + 4, syT(tv) + 4);
+      }
+
+      drawLine(ctx, loc.map(p => [p.rpm, Math.max(0, p.boost_kpa)]), sx, sy, "#3b82f6", 2.0, [4, 3]);
+      drawLine(ctx, loc.map(p => [p.rpm, p.brake_kw]), sx, sy, "#ef4444", 2.6);
+      drawLine(ctx, loc.map(p => [p.rpm, p.wheel_kw]), sx, sy, "#ec4899", 2.0, [6, 3]);
+      drawLine(ctx, loc.map(p => [p.rpm, p.torque_nm]), sx, syT, "#22c55e", 2.4);
+
+      ctx.font = "11px sans-serif";
+      const leg = [["Brake kW", "#ef4444"], ["Wheel kW", "#ec4899"], ["Torque Nm", "#22c55e"], ["Boost kPa", "#3b82f6"]];
+      let lx = pad.l + 8;
+      for (const [lbl, col] of leg) {
+        ctx.fillStyle = col;
+        ctx.fillText("● " + lbl, lx, pad.t + 14);
+        lx += 82;
+      }
+    }
+
+    function renderPerGear(data) {
+      const { ctx, w, h } = setupCanvas("c-gear");
+      const pad = { l: 50, r: 16, t: 16, b: 34 };
+      const gears = data.per_gear;
+      const colors = ["#3b82f6", "#f59e0b", "#22c55e", "#a855f7", "#ec4899", "#06b6d4"];
+      const xMax = Math.max(260, ...gears.flatMap(g => g.speed_kmh));
+
+      if (gearMode === "power") {
+        const yMax = Math.max(350, ...gears.flatMap(g => g.wheel_kw)) * 1.1;
+        const { sx, sy } = drawAxes(ctx, pad, w, h, 0, xMax, 0, yMax, "Road Speed [km/h]", "Wheel Power [kW]");
+        gears.forEach((g, idx) => {
+          drawLine(ctx, g.speed_kmh.map((v, i) => [v, g.wheel_kw[i]]), sx, sy, colors[idx % colors.length], 2.5);
+        });
+      } else {
+        const yMax = Math.max(14, data.road_load.traction_kn * 2.1);
+        const { sx, sy } = drawAxes(ctx, pad, w, h, 0, xMax, 0, yMax, "Road Speed [km/h]", "Wheel Force [kN]");
+        gears.forEach((g, idx) => {
+          drawLine(ctx, g.speed_kmh.map((v, i) => [v, g.wheel_force_kn[i]]), sx, sy, colors[idx % colors.length], 2.5);
+        });
+        const rl = data.road_load;
+        drawLine(ctx, rl.speed_kmh.map((v, i) => [v, rl.force_kn[i]]), sx, sy, "#cbd5e1", 1.6, [5, 4]);
+        drawLine(ctx, [[0, rl.traction_kn], [xMax, rl.traction_kn]], sx, sy, "#ef4444", 1.8, [3, 3]);
+      }
+    }
+
+    function renderKPIs(m) {
+      const items = [
+        ["Peak Brake Power", `${m.peak_brake_kw} kW`, `${m.peak_brake_hp} hp @ ${m.peak_brake_rpm} rpm`],
+        ["Peak Wheel Power", `${m.peak_wheel_kw} kW`, `${m.peak_wheel_hp} whp`],
+        ["Peak Torque", `${m.peak_torque_nm} N·m`, `@ ${m.peak_torque_rpm} rpm`],
+        ["0–100 km/h", m.t_0_100_s !== null ? `${m.t_0_100_s} s` : "n/a", "traction-limited"],
+        ["60–160 km/h", m.t_60_160_s !== null ? `${m.t_60_160_s} s` : "n/a", "roll-on"],
+        ["100–200 km/h", m.t_100_200_s !== null ? `${m.t_100_200_s} s` : "n/a", "highway pull"],
+        ["0–250 km/h", m.t_0_250_s !== null ? `${m.t_0_250_s} s` : "n/a", `Top: ${m.v_top_kmh} km/h`],
+        ["1/4-Mile ET", m.t_quarter_mile_s !== null ? `${m.t_quarter_mile_s} s` : "n/a", `@ ${m.trap_quarter_mile_kmh} km/h`],
+      ];
+      document.getElementById("kpis").innerHTML = items.map(([lbl, val, sub]) => `
+        <div class="kpi">
+          <div class="kpi-label">${lbl}</div>
+          <div class="kpi-val">${val}</div>
+          <div class="kpi-sub">${sub}</div>
+        </div>
+      `).join("");
+    }
+
+    function renderAll(data) {
+      lastData = data;
+      renderKPIs(data.metrics);
+      renderCompMap(data);
+      renderVeCompMap(data);
+      renderDyno(data);
+      renderPerGear(data);
+    }
+
+    async function refresh() {
+      if (activeController) activeController.abort();
+      activeController = new AbortController();
+      try {
+        const resp = await fetch("/api/solve", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(getParams()),
+          signal: activeController.signal,
+        });
+        const data = await resp.json();
+        renderAll(data);
+      } catch (err) {
+        if (err.name !== "AbortError") console.error(err);
+      }
+    }
+
+    function scheduleRefresh() {
+      updateLabels();
+      clearTimeout(pendingTimer);
+      pendingTimer = setTimeout(refresh, 16);
+    }
+
+    for (const k of Object.keys(DEFAULTS)) {
+      document.getElementById(k).addEventListener("input", scheduleRefresh);
+    }
+    document.getElementById("reset-btn").addEventListener("click", () => {
+      for (const [k, v] of Object.entries(DEFAULTS)) {
+        document.getElementById(k).value = v;
+      }
+      scheduleRefresh();
+    });
+    document.getElementById("pill-power").addEventListener("click", () => {
+      gearMode = "power";
+      document.getElementById("pill-power").classList.add("active");
+      document.getElementById("pill-force").classList.remove("active");
+      if (lastData) renderPerGear(lastData);
+    });
+    document.getElementById("pill-force").addEventListener("click", () => {
+      gearMode = "force";
+      document.getElementById("pill-force").classList.add("active");
+      document.getElementById("pill-power").classList.remove("active");
+      if (lastData) renderPerGear(lastData);
+    });
+    window.addEventListener("resize", () => { if (lastData) renderAll(lastData); });
+
+    updateLabels();
+    refresh();
+  </script>
+</body>
+</html>

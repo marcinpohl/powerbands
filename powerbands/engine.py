@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import numpy as np
-from scipy.interpolate import RegularGridInterpolator
 
 R_AIR = 287.05  # J/(kg*K)
 GAMMA_AIR = 1.4
@@ -72,18 +71,49 @@ class VEModel:
 
     def ve(self, rpm: float | np.ndarray, p_man_kpa: float | np.ndarray) -> float | np.ndarray:
         """Bilinearly interpolate volumetric efficiency at (rpm, p_man_kpa [kPa]), clamped to grid."""
-        interp = RegularGridInterpolator(
-            (self.rpm_grid, self.map_kpa_grid),
-            self.ve_table,
-            method="linear",
-            bounds_error=False,
-            fill_value=None,
-        )
-        rpm_clamped = np.clip(np.asarray(rpm, dtype=float), self.rpm_grid[0], self.rpm_grid[-1])
-        map_clamped = np.clip(np.asarray(p_man_kpa, dtype=float), self.map_kpa_grid[0], self.map_kpa_grid[-1])
-        pts = np.stack(np.broadcast_arrays(rpm_clamped, map_clamped), axis=-1)
-        val = interp(pts)
-        return float(val.item()) if np.ndim(rpm) == 0 and np.ndim(p_man_kpa) == 0 else val
+        is_scalar = np.ndim(rpm) == 0 and np.ndim(p_man_kpa) == 0
+        if is_scalar:
+            r = float(np.clip(rpm, self.rpm_grid[0], self.rpm_grid[-1]))
+            p = float(np.clip(p_man_kpa, self.map_kpa_grid[0], self.map_kpa_grid[-1]))
+            if len(self.rpm_grid) == 1:
+                i0 = i1 = 0
+                wr = 0.0
+            else:
+                i1 = int(np.searchsorted(self.rpm_grid, r, side="right"))
+                i1 = min(max(i1, 1), len(self.rpm_grid) - 1)
+                i0 = i1 - 1
+                wr = (r - float(self.rpm_grid[i0])) / (float(self.rpm_grid[i1]) - float(self.rpm_grid[i0]))
+            if len(self.map_kpa_grid) == 1:
+                j0 = j1 = 0
+                wp = 0.0
+            else:
+                j1 = int(np.searchsorted(self.map_kpa_grid, p, side="right"))
+                j1 = min(max(j1, 1), len(self.map_kpa_grid) - 1)
+                j0 = j1 - 1
+                wp = (p - float(self.map_kpa_grid[j0])) / (float(self.map_kpa_grid[j1]) - float(self.map_kpa_grid[j0]))
+            tbl = self.ve_table
+            v00 = float(tbl[i0, j0])
+            v10 = float(tbl[i1, j0])
+            v01 = float(tbl[i0, j1])
+            v11 = float(tbl[i1, j1])
+            return (v00 * (1.0 - wr) + v10 * wr) * (1.0 - wp) + (v01 * (1.0 - wr) + v11 * wr) * wp
+
+        r_arr = np.clip(np.asarray(rpm, dtype=float), self.rpm_grid[0], self.rpm_grid[-1])
+        p_arr = np.clip(np.asarray(p_man_kpa, dtype=float), self.map_kpa_grid[0], self.map_kpa_grid[-1])
+        r_arr, p_arr = np.broadcast_arrays(r_arr, p_arr)
+        i1 = np.clip(np.searchsorted(self.rpm_grid, r_arr, side="right"), 1, max(len(self.rpm_grid) - 1, 1))
+        i0 = np.maximum(i1 - 1, 0)
+        j1 = np.clip(np.searchsorted(self.map_kpa_grid, p_arr, side="right"), 1, max(len(self.map_kpa_grid) - 1, 1))
+        j0 = np.maximum(j1 - 1, 0)
+        dr = np.where(i1 == i0, 1.0, self.rpm_grid[i1] - self.rpm_grid[i0])
+        dp = np.where(j1 == j0, 1.0, self.map_kpa_grid[j1] - self.map_kpa_grid[j0])
+        wr = np.where(i1 == i0, 0.0, (r_arr - self.rpm_grid[i0]) / dr)
+        wp = np.where(j1 == j0, 0.0, (p_arr - self.map_kpa_grid[j0]) / dp)
+        v00 = self.ve_table[i0, j0]
+        v10 = self.ve_table[i1, j0]
+        v01 = self.ve_table[i0, j1]
+        v11 = self.ve_table[i1, j1]
+        return (v00 * (1.0 - wr) + v10 * wr) * (1.0 - wp) + (v01 * (1.0 - wr) + v11 * wr) * wp
 
 
 def default_3l_i6_ve() -> VEModel:
